@@ -1,0 +1,82 @@
+version: "3.9"
+
+services:
+  lakekeeper-postgres:
+    image: postgres:16
+    container_name: lakekeeper-postgres
+    environment:
+      POSTGRES_USER: lakekeeper
+      POSTGRES_PASSWORD: lakekeeper
+      POSTGRES_DB: lakekeeper
+    ports:
+      - "5433:5432"
+    volumes:
+      - lakekeeper_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lakekeeper -d lakekeeper"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    networks: [lakehouse]
+
+  lakekeeper-migrate:
+    image: vakamo/lakekeeper:latest
+    container_name: lakekeeper-migrate
+    depends_on:
+      lakekeeper-postgres:
+        condition: service_healthy
+    environment:
+      ICEBERG_REST__PG_HOST_R: "lakekeeper-postgres"
+      ICEBERG_REST__PG_HOST_W: "lakekeeper-postgres"
+      ICEBERG_REST__PG_PORT: "5432"
+      ICEBERG_REST__PG_USER: "lakekeeper"
+      ICEBERG_REST__PG_PASSWORD: "lakekeeper"
+      ICEBERG_REST__PG_DATABASE: "lakekeeper"
+      ICEBERG_REST__PG_ENCRYPTION_KEY: "dev-only-not-for-prod"
+    command: ["migrate"]
+    networks: [lakehouse]
+
+  lakekeeper:
+    # Lakekeeper is an Iceberg REST catalog implementation.
+    # Docs: https://docs.lakekeeper.io/
+    #
+    # Note: image/tag may change; adjust if needed.
+    image: vakamo/lakekeeper:latest
+    container_name: lakekeeper
+    depends_on:
+      minio:
+        condition: service_healthy
+      lakekeeper-migrate:
+        condition: service_completed_successfully
+    environment:
+      # Postgres (required)
+      ICEBERG_REST__PG_HOST_R: "lakekeeper-postgres"
+      ICEBERG_REST__PG_HOST_W: "lakekeeper-postgres"
+      ICEBERG_REST__PG_PORT: "5432"
+      ICEBERG_REST__PG_USER: "lakekeeper"
+      ICEBERG_REST__PG_PASSWORD: "lakekeeper"
+      ICEBERG_REST__PG_DATABASE: "lakekeeper"
+      ICEBERG_REST__PG_ENCRYPTION_KEY: "dev-only-not-for-prod"
+
+      # Allow Lakekeeper to vend storage credentials to clients (needed for engines like DuckDB)
+      ICEBERG_REST__ENABLE_AWS_SYSTEM_CREDENTIALS: "true"
+      ICEBERG_REST__S3_ENABLE_DIRECT_SYSTEM_CREDENTIALS: "true"
+
+      # S3/MinIO (used for warehouse)
+      AWS_ACCESS_KEY_ID: "admin"
+      AWS_SECRET_ACCESS_KEY: "password"
+      AWS_REGION: "us-east-1"
+      S3_ENDPOINT: "http://minio:9000"
+      S3_PATH_STYLE_ACCESS: "true"
+
+      # Warehouse (Iceberg location)
+      ICEBERG_REST__WAREHOUSE: "s3://warehouse/"
+    ports:
+      - "8181:8181"
+    command: ["serve"]
+    restart: unless-stopped
+    networks: [lakehouse]
+
+volumes:
+  lakekeeper_pg_data:
+

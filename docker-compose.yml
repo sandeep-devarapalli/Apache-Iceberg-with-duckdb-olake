@@ -1,0 +1,95 @@
+version: "3.9"
+
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: mysql
+    command:
+      - --default-authentication-plugin=mysql_native_password
+      - --log-bin=mysql-bin
+      - --binlog-format=ROW
+      - --binlog-row-image=FULL
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: demo_db
+      MYSQL_USER: olake
+      MYSQL_PASSWORD: olake_pass
+      TZ: UTC
+    ports:
+      - "3307:3306"
+    volumes:
+      - ./mysql-init:/docker-entrypoint-initdb.d:ro
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-proot"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    networks: [lakehouse]
+
+  minio:
+    image: minio/minio:latest
+    container_name: minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: admin
+      MINIO_ROOT_PASSWORD: password
+      # Enable virtual-host-style bucket addressing like http://<bucket>.minio:9000/...
+      MINIO_DOMAIN: minio
+    ports:
+      - "9090:9000"
+      - "9091:9001"
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:9000/minio/health/live"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    networks:
+      lakehouse:
+        aliases:
+          # Support virtual-host-style S3 access used by some clients: http://<bucket>.minio:9000/...
+          - warehouse.minio
+
+  minio-mc:
+    image: minio/mc:latest
+    container_name: minio-mc
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-lc"]
+    command: >
+      "mc alias set local http://minio:9000 admin password &&
+       mc mb --ignore-existing local/warehouse &&
+       mc mb --ignore-existing local/duckdb-state &&
+       echo 'MinIO buckets ready.'"
+    networks: [lakehouse]
+
+  duckdb:
+    build:
+      context: .
+      dockerfile: docker/duckdb/Dockerfile
+    container_name: duckdb
+    depends_on:
+      minio-mc:
+        condition: service_completed_successfully
+    volumes:
+      - ./scripts:/workspace/scripts:ro
+      - ./state:/workspace/state
+    environment:
+      # Provide S3 defaults via env so internal Iceberg operations inherit them.
+      DUCKDB_S3_ENDPOINT: "minio:9000"
+      DUCKDB_S3_USE_SSL: "false"
+      AWS_ACCESS_KEY_ID: "admin"
+      AWS_SECRET_ACCESS_KEY: "password"
+      AWS_REGION: "us-east-1"
+    networks: [lakehouse]
+
+volumes:
+  mysql_data:
+  minio_data:
+
+networks:
+  lakehouse:
+

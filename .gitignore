@@ -1,0 +1,9 @@
+.DS_Store
+*.log
+
+# DuckDB local state (if you bind-mount locally later)
+*.duckdb
+
+# Temporary files
+tmp/
+

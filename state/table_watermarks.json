@@ -1,0 +1,18 @@
+{
+  "demo_db.orders": {
+    "id": 100000,
+    "updated_at": "2025-12-17 05:18:00"
+  },
+  "demo_db.products": {
+    "id": 0,
+    "updated_at": "1970-01-01 00:00:00"
+  },
+  "demo_db.user_sessions": {
+    "id": 0,
+    "updated_at": "1970-01-01 00:00:00"
+  },
+  "demo_db.users": {
+    "id": 0,
+    "updated_at": "1970-01-01 00:00:00"
+  }
+}

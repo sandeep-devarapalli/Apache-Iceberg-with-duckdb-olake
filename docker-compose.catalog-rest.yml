@@ -1,0 +1,62 @@
+version: "3.9"
+
+services:
+  postgres:
+    image: postgres:16
+    container_name: catalog-postgres
+    environment:
+      POSTGRES_USER: iceberg
+      POSTGRES_PASSWORD: iceberg
+      POSTGRES_DB: iceberg
+    ports:
+      - "5432:5432"
+    volumes:
+      - catalog_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U iceberg -d iceberg"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    networks: [lakehouse]
+
+  rest-catalog:
+    # Iceberg REST Catalog implementation.
+    #
+    # Note: If this image/tag changes in the future, update here and in the blog.
+    image: tabulario/iceberg-rest:latest
+    container_name: rest-catalog
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    environment:
+      # REST catalog service port
+      REST_PORT: "8181"
+
+      # Warehouse location in MinIO
+      CATALOG_WAREHOUSE: "s3://warehouse/"
+
+      # Use Iceberg's AWS S3 FileIO implementation (supports s3:// scheme)
+      # and avoids Hadoop FS "No FileSystem for scheme s3" errors.
+      CATALOG_IO__IMPL: "org.apache.iceberg.aws.s3.S3FileIO"
+
+      # JDBC catalog backend (PostgreSQL)
+      CATALOG_JDBC_URI: "jdbc:postgresql://catalog-postgres:5432/iceberg"
+      CATALOG_JDBC_USER: "iceberg"
+      CATALOG_JDBC_PASSWORD: "iceberg"
+
+      # S3 / MinIO settings
+      AWS_ACCESS_KEY_ID: "admin"
+      AWS_SECRET_ACCESS_KEY: "password"
+      AWS_REGION: "us-east-1"
+      CATALOG_S3_ENDPOINT: "http://minio:9000"
+      CATALOG_S3_PATH_STYLE_ACCESS: "true"
+
+    ports:
+      - "8181:8181"
+    networks: [lakehouse]
+
+volumes:
+  catalog_pg_data:
+
